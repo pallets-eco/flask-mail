@@ -1,3 +1,14 @@
+## Version 0.10.1
+
+Unreleased
+
+-   Verify the server's certificate and hostname when `MAIL_USE_SSL` or
+    `MAIL_USE_TLS` is enabled. Previously the connection was encrypted but the
+    server was not authenticated, so it could be intercepted. A custom
+    `ssl.SSLContext` can be set with the new `MAIL_SSL_CONTEXT` config, for
+    example to trust a private certificate authority.
+
+
 ## Version 0.10.0
 
 Released 2024-05-23

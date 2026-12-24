@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ssl
 from unittest import mock
 
 import pytest
@@ -150,3 +151,84 @@ def test_sendmail_with_non_ascii_body(mail: Mail) -> None:
                 msg.mail_options,
                 msg.rcpt_options,
             )
+
+
+def _secure_app(**config: object) -> Flask:
+    app = Flask(__name__)
+    app.config.update(
+        {
+            "MAIL_SERVER": "mail.example.com",
+            "MAIL_DEFAULT_SENDER": "support@example.com",
+            **config,
+        }
+    )
+    Mail(app)
+    return app
+
+
+def _assert_verifies(context: ssl.SSLContext) -> None:
+    assert isinstance(context, ssl.SSLContext)
+    assert context.verify_mode is ssl.CERT_REQUIRED
+    assert context.check_hostname is True
+
+
+def test_ssl_verifies_certificate() -> None:
+    app = _secure_app(MAIL_USE_SSL=True, MAIL_PORT=465)
+
+    with app.app_context(), mock.patch("smtplib.SMTP_SSL") as smtp_ssl:
+        with app.extensions["mail"].connect():
+            pass
+
+    smtp_ssl.assert_called_once()
+    assert smtp_ssl.call_args.args == ("mail.example.com", 465)
+    _assert_verifies(smtp_ssl.call_args.kwargs["context"])
+
+
+def test_starttls_verifies_certificate() -> None:
+    app = _secure_app(MAIL_USE_TLS=True, MAIL_PORT=587)
+
+    with app.app_context(), mock.patch("smtplib.SMTP") as smtp:
+        with app.extensions["mail"].connect():
+            pass
+
+    starttls = smtp.return_value.starttls
+    starttls.assert_called_once()
+    _assert_verifies(starttls.call_args.kwargs["context"])
+
+
+def test_starttls_before_login() -> None:
+    app = _secure_app(MAIL_USE_TLS=True, MAIL_USERNAME="user", MAIL_PASSWORD="password")
+
+    with app.app_context(), mock.patch("smtplib.SMTP") as smtp:
+        with app.extensions["mail"].connect():
+            pass
+
+    names = [call[0] for call in smtp.return_value.method_calls]
+    assert names.index("starttls") < names.index("login")
+
+
+@pytest.mark.parametrize("option", ["MAIL_USE_SSL", "MAIL_USE_TLS"])
+def test_custom_ssl_context(option: str) -> None:
+    context = ssl.create_default_context()
+    app = _secure_app(**{option: True, "MAIL_SSL_CONTEXT": context})
+
+    with app.app_context():
+        with mock.patch("smtplib.SMTP_SSL") as smtp_ssl:
+            with mock.patch("smtplib.SMTP") as smtp:
+                with app.extensions["mail"].connect():
+                    pass
+
+    if option == "MAIL_USE_SSL":
+        assert smtp_ssl.call_args.kwargs["context"] is context
+    else:
+        assert smtp.return_value.starttls.call_args.kwargs["context"] is context
+
+
+def test_no_tls_by_default() -> None:
+    app = _secure_app()
+
+    with app.app_context(), mock.patch("smtplib.SMTP") as smtp:
+        with app.extensions["mail"].connect():
+            pass
+
+    smtp.return_value.starttls.assert_not_called()

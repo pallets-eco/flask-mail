@@ -3,6 +3,7 @@ from __future__ import annotations
 import collections.abc as c
 import re
 import smtplib
+import ssl
 import time
 import typing as t
 import unicodedata
@@ -139,19 +140,34 @@ class Connection:
         host: smtplib.SMTP | smtplib.SMTP_SSL
 
         if self.mail.use_ssl:
-            host = smtplib.SMTP_SSL(self.mail.server, self.mail.port)
+            host = smtplib.SMTP_SSL(
+                self.mail.server, self.mail.port, context=self._get_ssl_context()
+            )
         else:
             host = smtplib.SMTP(self.mail.server, self.mail.port)
 
         host.set_debuglevel(int(self.mail.debug))
 
         if self.mail.use_tls:
-            host.starttls()
+            host.starttls(context=self._get_ssl_context())
 
         if self.mail.username and self.mail.password:
             host.login(self.mail.username, self.mail.password)
 
         return host
+
+    def _get_ssl_context(self) -> ssl.SSLContext:
+        """The context used to secure the connection to the server.
+
+        ``smtplib`` does not verify the server's certificate or hostname
+        unless it is given a context, so one is always passed.
+        """
+        context: ssl.SSLContext | None = self.mail.ssl_context
+
+        if context is None:
+            context = ssl.create_default_context()
+
+        return context
 
     def send(
         self, message: Message, envelope_from: str | tuple[str, str] | None = None
@@ -575,6 +591,7 @@ class _Mail(_MailMixin):
         max_emails: int | None,
         suppress: bool,
         ascii_attachments: bool,
+        ssl_context: ssl.SSLContext | None = None,
     ):
         self.server = server
         self.username = username
@@ -587,6 +604,7 @@ class _Mail(_MailMixin):
         self.max_emails = max_emails
         self.suppress = suppress
         self.ascii_attachments = ascii_attachments
+        self.ssl_context = ssl_context
 
 
 class Mail(_MailMixin):
@@ -615,6 +633,7 @@ class Mail(_MailMixin):
             config.get("MAIL_MAX_EMAILS"),
             config.get("MAIL_SUPPRESS_SEND", testing),
             config.get("MAIL_ASCII_ATTACHMENTS", False),
+            config.get("MAIL_SSL_CONTEXT"),
         )
 
     def init_app(self, app: Flask) -> _Mail:
