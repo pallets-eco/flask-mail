@@ -54,6 +54,20 @@ available  options (each is explained later in the documentation):
 :value: False
 ```
 
+```{data} MAIL_SSL_CONTEXT
+:type: ssl.SSLContext | None
+:value: None
+
+The context used when {data}`.MAIL_USE_TLS` or {data}`.MAIL_USE_SSL` is enabled.
+By default, {func}`ssl.create_default_context` is used, which verifies the
+server's certificate and hostname against the system's trusted certificate
+authorities. Set this to trust a private certificate authority or to use a
+client certificate.
+
+:::{versionadded} 0.10.1
+:::
+```
+
 ```{data} MAIL_DEBUG
 :type: bool
 :value: app.debug
@@ -91,6 +105,30 @@ available  options (each is explained later in the documentation):
 
 In addition, the standard Flask `TESTING` configuration option is used by
 Flask-Mail in unit tests (see below).
+
+### Secure Connections
+
+Set {data}`.MAIL_USE_SSL` to connect using TLS from the start (usually port
+465), or {data}`.MAIL_USE_TLS` to upgrade a plain connection with `STARTTLS`
+(usually port 587). In both cases the server's certificate and hostname are
+verified, and sending fails with {exc}`ssl.SSLCertVerificationError` if they
+are not valid.
+
+If your mail server uses a certificate signed by a private certificate
+authority, trust that authority rather than disabling verification:
+
+```python
+import ssl
+
+app.config["MAIL_SSL_CONTEXT"] = ssl.create_default_context(
+    cafile="/path/to/ca.pem"
+)
+```
+
+:::{versionchanged} 0.10.1
+The server's certificate and hostname are verified. Previously they were not
+checked.
+:::
 
 
 ## The extension instance
